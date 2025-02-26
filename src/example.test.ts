@@ -74,10 +74,18 @@ test("basic CRUD example", async () => {
   orm.em.clear();
 
   // When finding a book by a deleted author, it should return an empty array.
-  const result1 = await orm.em.find(Book, { author: { name: "Tolkien" } });
+  const result1 = await orm.em.find(
+    Book,
+    { author: { name: "Tolkien" } },
+    { populate: ["author"] }
+  );
   expect(result1).toHaveLength(0);
 
   // When finding an author by the title of a deleted book, it should return an empty array.
-  const result2 = await orm.em.find(Author, { books: { title: "The Stand" } });
+  const result2 = await orm.em.find(
+    Author,
+    { books: { title: "The Stand" } },
+    { populate: ["books"] }
+  );
   expect(result2).toHaveLength(0);
 });

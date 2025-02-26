@@ -1,31 +1,61 @@
-import { Entity, MikroORM, PrimaryKey, Property } from '@mikro-orm/sqlite';
+import {
+  Collection,
+  Entity,
+  Filter,
+  ManyToOne,
+  MikroORM,
+  OneToMany,
+  PrimaryKey,
+  Property,
+} from "@mikro-orm/sqlite";
 
 @Entity()
-class User {
-
+@Filter({ name: "soft-delete", cond: { deletedAt: null }, default: true })
+class Author {
   @PrimaryKey()
   id!: number;
 
   @Property()
   name: string;
 
-  @Property({ unique: true })
-  email: string;
+  @OneToMany(() => Book, (book) => book.author)
+  books = new Collection<Book>(this);
 
-  constructor(name: string, email: string) {
+  @Property({ nullable: true })
+  deletedAt: Date | null = null;
+
+  constructor(name: string) {
     this.name = name;
-    this.email = email;
   }
+}
 
+@Entity()
+@Filter({ name: "soft-delete", cond: { deletedAt: null }, default: true })
+class Book {
+  @PrimaryKey()
+  id!: number;
+
+  @Property()
+  title: string;
+
+  @ManyToOne(() => Author)
+  author!: Author;
+
+  @Property({ nullable: true })
+  deletedAt: Date | null = null;
+
+  constructor(title: string) {
+    this.title = title;
+  }
 }
 
 let orm: MikroORM;
 
 beforeAll(async () => {
   orm = await MikroORM.init({
-    dbName: ':memory:',
-    entities: [User],
-    debug: ['query', 'query-params'],
+    dbName: ":memory:",
+    entities: [Author, Book],
+    debug: ["query", "query-params"],
     allowGlobalContext: true, // only for testing
   });
   await orm.schema.refreshDatabase();
@@ -35,17 +65,19 @@ afterAll(async () => {
   await orm.close(true);
 });
 
-test('basic CRUD example', async () => {
-  orm.em.create(User, { name: 'Foo', email: 'foo' });
+test("basic CRUD example", async () => {
+  const king = orm.em.create(Author, { name: "Stephen King" });
+  orm.em.create(Book, { title: "The Stand", author: king, deletedAt: new Date() });
+  const tolkien = orm.em.create(Author, { name: "Tolkien", deletedAt: new Date() });
+  orm.em.create(Book, { title: "The Hobbit", author: tolkien });
   await orm.em.flush();
   orm.em.clear();
 
-  const user = await orm.em.findOneOrFail(User, { email: 'foo' });
-  expect(user.name).toBe('Foo');
-  user.name = 'Bar';
-  orm.em.remove(user);
-  await orm.em.flush();
+  // When finding a book by a deleted author, it should return an empty array.
+  const result1 = await orm.em.find(Book, { author: { name: "Tolkien" } });
+  expect(result1).toHaveLength(0);
 
-  const count = await orm.em.count(User, { email: 'foo' });
-  expect(count).toBe(0);
+  // When finding an author by the title of a deleted book, it should return an empty array.
+  const result2 = await orm.em.find(Author, { books: { title: "The Stand" } });
+  expect(result2).toHaveLength(0);
 });

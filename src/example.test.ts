@@ -1,31 +1,47 @@
-import { Entity, MikroORM, PrimaryKey, Property } from '@mikro-orm/sqlite';
+import {
+  Collection,
+  ManyToOne,
+  OneToMany,
+  Property,
+  Ref,
+  wrap,
+} from "@mikro-orm/core";
+import { Entity, MikroORM, PrimaryKey } from "@mikro-orm/sqlite";
 
 @Entity()
-class User {
-
+class Author {
   @PrimaryKey()
   id!: number;
 
   @Property()
-  name: string;
+  name!: string;
 
-  @Property({ unique: true })
-  email: string;
+  @OneToMany(() => Book, (book) => book.author)
+  books: Collection<Book> = new Collection<Book>(this);
 
-  constructor(name: string, email: string) {
-    this.name = name;
-    this.email = email;
-  }
+  @ManyToOne(() => Author, { nullable: true, ref: true })
+  mentor!: Ref<Author> | null;
 
+  @OneToMany(() => Author, (author) => author.mentor)
+  mentee: Collection<Author> = new Collection<Author>(this);
+}
+
+@Entity()
+class Book {
+  @PrimaryKey()
+  id!: number;
+
+  @ManyToOne(() => Author, { ref: true })
+  author!: Ref<Author>;
 }
 
 let orm: MikroORM;
 
 beforeAll(async () => {
   orm = await MikroORM.init({
-    dbName: ':memory:',
-    entities: [User],
-    debug: ['query', 'query-params'],
+    dbName: ":memory:",
+    entities: [Author, Book],
+    debug: ["query", "query-params"],
     allowGlobalContext: true, // only for testing
   });
   await orm.schema.refreshDatabase();
@@ -35,17 +51,14 @@ afterAll(async () => {
   await orm.close(true);
 });
 
-test('basic CRUD example', async () => {
-  orm.em.create(User, { name: 'Foo', email: 'foo' });
+test("basic CRUD example", async () => {
+  let author = orm.em.create(Author, { name: "Stephen" });
+  author.mentor = wrap(author).toReference();
+  orm.em.create(Book, { author: author });
   await orm.em.flush();
   orm.em.clear();
 
-  const user = await orm.em.findOneOrFail(User, { email: 'foo' });
-  expect(user.name).toBe('Foo');
-  user.name = 'Bar';
-  orm.em.remove(user);
-  await orm.em.flush();
-
-  const count = await orm.em.count(User, { email: 'foo' });
-  expect(count).toBe(0);
+  author = await orm.em.findOneOrFail(Author, { name: "Stephen" });
+  const loadedAuthor = await orm.em.populate(author, ["mentor.books"]);
+  expect(loadedAuthor.mentor?.$.books).toHaveLength(1);
 });

@@ -1,34 +1,46 @@
-import 'reflect-metadata';
-import { Entity, PrimaryKey, Property, ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
-import { MikroORM } from '@mikro-orm/sqlite';
+import "reflect-metadata";
+import {
+  Entity,
+  PrimaryKey,
+  Property,
+  ManyToMany,
+  ReflectMetadataProvider,
+} from "@mikro-orm/decorators/legacy";
+import { Collection } from "@mikro-orm/core";
+import { MikroORM } from "@mikro-orm/libsql";
 
-@Entity()
-class User {
-
+@Entity({ tableName: "authors" })
+class Author {
   @PrimaryKey()
   id!: number;
 
   @Property()
-  name: string;
+  name!: string;
 
-  @Property({ unique: true })
-  email: string;
+  @ManyToMany(() => Book)
+  books = new Collection<Book>(this);
+}
 
-  constructor(name: string, email: string) {
-    this.name = name;
-    this.email = email;
-  }
+@Entity({ tableName: "books" })
+class Book {
+  @PrimaryKey()
+  id!: number;
 
+  @Property()
+  title!: string;
+
+  @ManyToMany(() => Author, (author) => author.books)
+  authors = new Collection<Author>(this);
 }
 
 let orm: MikroORM;
 
 beforeAll(async () => {
   orm = await MikroORM.init({
-    dbName: ':memory:',
-    entities: [User],
+    dbName: ":memory:",
+    entities: [Author, Book],
     metadataProvider: ReflectMetadataProvider,
-    debug: ['query', 'query-params'],
+    debug: ["query", "query-params"],
     allowGlobalContext: true, // only for testing
   });
   await orm.schema.refresh();
@@ -38,17 +50,10 @@ afterAll(async () => {
   await orm.close(true);
 });
 
-test('basic CRUD example', async () => {
-  orm.em.create(User, { name: 'Foo', email: 'foo' });
-  await orm.em.flush();
-  orm.em.clear();
+test("pivot join column names", async () => {
+  const meta = orm.getMetadata().get(Author);
+  const booksProp = meta.properties.books;
 
-  const user = await orm.em.findOneOrFail(User, { email: 'foo' });
-  expect(user.name).toBe('Foo');
-  user.name = 'Bar';
-  orm.em.remove(user);
-  await orm.em.flush();
-
-  const count = await orm.em.count(User, { email: 'foo' });
-  expect(count).toBe(0);
+  expect(booksProp.joinColumns).toEqual(["author_id"]);
+  expect(booksProp.inverseJoinColumns).toEqual(["book_id"]);
 });
